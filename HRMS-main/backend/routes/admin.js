@@ -55,7 +55,8 @@ const isSupervisor = async (req, res, next) => {
 // Team view access (Employee + above)
 const canViewTeam = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user.userId);
+    const user = await User.findById(req.user.userId)
+      .select('name email role employeeId department designation profilePicUrl reportsTo');
     const allowedRoles = ['admin', 'ceo', 'hr', 'manager', 'employee'];
     if (!allowedRoles.includes(user.role)) {
       return res.status(403).json({ message: 'Access denied.' });
@@ -771,7 +772,7 @@ router.get('/my-team', auth, canViewTeam, async (req, res) => {
         isActive: true,
         role: { $ne: 'admin' },
       })
-        .select('-password')
+        .select('name email role employeeId department designation profilePicUrl isOnline reportsTo manager')
         .populate('reportsTo', 'name email role')
         .populate('manager', 'name department');
     }
@@ -781,7 +782,7 @@ router.get('/my-team', auth, canViewTeam, async (req, res) => {
       reportsTo: currentUser._id,
       isActive: true 
     })
-    .select('-password')
+    .select('name email role employeeId department designation profilePicUrl isOnline reportsTo manager')
     .populate('reportsTo', 'name email role')
     .populate('manager', 'name department');
     
@@ -792,9 +793,7 @@ router.get('/my-team', auth, canViewTeam, async (req, res) => {
         role: { $in: ['employee', 'manager'] },
         isActive: true 
       })
-      .select('-password')
-      .populate('reportsTo', 'name email role')
-      .populate('manager', 'name department');
+      .select('_id role department isOnline');
     }
     
     res.json({

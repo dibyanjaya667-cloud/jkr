@@ -47,46 +47,78 @@ const toTeamUser = (user, today) => {
   };
 };
 
+const getTodayAttendanceRange = () => {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  return { start, end };
+};
+
+const findTeamUsers = async (filter, start, end) => {
+  const users = await User.aggregate([
+    { $match: filter },
+    {
+      $project: {
+        name: 1,
+        email: 1,
+        role: 1,
+        employeeId: 1,
+        department: 1,
+        designation: 1,
+        profilePicUrl: 1,
+        reportsTo: 1,
+        attendance: {
+          $filter: {
+            input: { $ifNull: ['$attendance', []] },
+            as: 'record',
+            cond: {
+              $or: [
+                { $and: [{ $gte: ['$$record.date', start] }, { $lt: ['$$record.date', end] }] },
+                { $and: [{ $gte: ['$$record.punchIn.time', start] }, { $lt: ['$$record.punchIn.time', end] }] },
+                { $and: [{ $gte: ['$$record.punchOut.time', start] }, { $lt: ['$$record.punchOut.time', end] }] },
+              ],
+            },
+          },
+        },
+      },
+    },
+  ]);
+  await User.populate(users, {
+    path: 'reportsTo',
+    select: 'name email role employeeId profilePicUrl',
+  });
+  return users;
+};
+
 // My Team (employee-first): returns manager (supervisor), peers, and (for managers/hr/ceo) direct reports.
 router.get('/my-team', auth, async (req, res) => {
   try {
-    const currentUser = await User.findById(req.user.userId);
+    const { start: today, end: tomorrow } = getTodayAttendanceRange();
+    const [currentUser] = await findTeamUsers({ _id: req.user.userId }, today, tomorrow);
     if (!currentUser) return res.status(404).json({ message: 'User not found' });
-
-    // Use simple today date - same logic as admin route
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
 
     // Manager/Supervisor (who current user reports to)
     let manager = null;
     if (currentUser.reportsTo) {
-      manager = await User.findById(currentUser.reportsTo)
-        .select('name email role employeeId department designation profilePicUrl reportsTo attendance')
-        .populate('reportsTo', 'name email role employeeId profilePicUrl')
-        .lean();
+      [manager] = await findTeamUsers({ _id: currentUser.reportsTo._id || currentUser.reportsTo }, today, tomorrow);
     }
 
     // Peers (same manager)
     let peers = [];
     if (currentUser.reportsTo) {
-      peers = await User.find({
-        reportsTo: currentUser.reportsTo,
+      peers = await findTeamUsers({
+        reportsTo: currentUser.reportsTo._id || currentUser.reportsTo,
         _id: { $ne: currentUser._id },
         isActive: true,
         role: { $ne: 'admin' },
-      })
-        .select('name email role employeeId department designation profilePicUrl reportsTo attendance')
-        .populate('reportsTo', 'name email role employeeId profilePicUrl')
-        .lean();
+      }, today, tomorrow);
     }
 
     // If current user is manager/hr/ceo: also show direct reports
     let directReports = [];
     if (['manager', 'hr', 'ceo', 'admin'].includes(currentUser.role)) {
-      directReports = await User.find({ reportsTo: currentUser._id, isActive: true })
-        .select('name email role employeeId department designation profilePicUrl reportsTo attendance')
-        .populate('reportsTo', 'name email role employeeId profilePicUrl')
-        .lean();
+      directReports = await findTeamUsers({ reportsTo: currentUser._id, isActive: true }, today, tomorrow);
     }
 
     res.json({

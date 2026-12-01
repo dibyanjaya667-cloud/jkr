@@ -7,6 +7,7 @@ const optionalVars = [
   'PORT',
   'NODE_ENV',
   'BACKEND_URL',
+  'CORS_ORIGINS',
   'EMAIL_FROM',
   'BREVO_API_KEY',
   'BREVO_SMTP_HOST',

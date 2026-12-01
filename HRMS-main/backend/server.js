@@ -40,6 +40,7 @@ function keepAlive() {
     const protocol = url.startsWith('https') ? https : http;
     
     protocol.get(url, (res) => {
+      res.resume();
       console.log(`[Keep-Alive] Pinged at ${new Date().toLocaleString()} - Status: ${res.statusCode}`);
     }).on('error', (err) => {
       console.log(`[Keep-Alive] Ping failed: ${err.message}`);
@@ -135,6 +136,7 @@ const autoCloseMissingPunchOuts = async () => {
 // Middleware
 const defaultAllowedOrigins = [
   'https://hrms.jkrbim.com',
+  'https://jkr-1.onrender.com',
 ];
 const configuredOrigins = (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || '')
   .split(',')

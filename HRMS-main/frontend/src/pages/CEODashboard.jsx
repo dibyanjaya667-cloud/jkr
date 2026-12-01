@@ -6,7 +6,6 @@ import { API_URL } from '../lib/api'
 
 function CEODashboard({ onLogout }) {
   const [stats, setStats] = useState(null)
-  const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState(null)
   const navigate = useNavigate()
@@ -15,10 +14,17 @@ function CEODashboard({ onLogout }) {
     try {
       const token = localStorage.getItem('token')
       const headers = { Authorization: `Bearer ${token}` }
+      const now = new Date()
+      const attendanceDate = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0'),
+      ].join('-')
 
-      const [userRes, teamRes] = await Promise.all([
+      const [userRes, teamRes, attendanceRes] = await Promise.all([
         axios.get(`${API_URL}/auth/me`, { headers }),
         axios.get(`${API_URL}/admin/my-team`, { headers }),
+        axios.get(`${API_URL}/admin/today-attendance`, { headers, params: { date: attendanceDate } }),
       ])
 
       setUser(userRes.data)
@@ -43,14 +49,13 @@ function CEODashboard({ onLogout }) {
       // Online count
       const onlineCount = allEmployees.filter(e => e.isOnline).length
 
-      // Today's attendance
-      const today = new Date().toDateString()
+      const employeeIds = new Set(allEmployees.map(emp => String(emp._id)))
+      const employeeAttendance = (attendanceRes.data || []).filter(emp => employeeIds.has(String(emp._id)))
       let punchedIn = 0
       let punchedOut = 0
-      allEmployees.forEach(emp => {
-        const todayAtt = emp.attendance?.find(a => new Date(a.date).toDateString() === today)
-        if (todayAtt?.punchIn?.time) punchedIn++
-        if (todayAtt?.punchOut?.time) punchedOut++
+      employeeAttendance.forEach(emp => {
+        if (emp.punchIn?.time) punchedIn++
+        if (emp.punchOut?.time) punchedOut++
       })
 
       setStats({
@@ -62,7 +67,6 @@ function CEODashboard({ onLogout }) {
         roleDistribution,
         deptDistribution,
       })
-      setUsers(allEmployees)
       setLoading(false)
     } catch (error) {
       console.error('Error:', error)
