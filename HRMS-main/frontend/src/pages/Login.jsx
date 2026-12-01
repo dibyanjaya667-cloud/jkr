@@ -45,7 +45,17 @@ function Login({ setToken, setUser }) {
       setUser?.(response.data.user)
       navigate(['admin', 'ceo'].includes(response.data?.user?.role) ? '/admin' : '/dashboard')
     } catch (err) {
-      setError(err.response?.data?.message || 'Login failed')
+      const reason = err.response?.data?.message || 'Login failed'
+      setError(reason)
+      try {
+        await axios.post(`${API_URL}/admin/activity-events`, {
+          action: 'LOGIN_FAILED',
+          reason,
+          email: formData.email,
+        })
+      } catch {
+        // Logging must not block login UI
+      }
     } finally {
       setLoading(false)
     }

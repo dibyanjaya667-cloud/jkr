@@ -40,7 +40,17 @@ function AdminLogin({ setToken, setUser }) {
       setUser(response.data.user)
       navigate('/admin')
     } catch (err) {
-      setError(err.response?.data?.message || 'Admin login failed')
+      const reason = err.response?.data?.message || 'Admin login failed'
+      setError(reason)
+      try {
+        await axios.post(`${API_URL}/admin/activity-events`, {
+          action: 'LOGIN_FAILED',
+          reason,
+          email: formData.email,
+        })
+      } catch {
+        // Logging must not block login UI
+      }
     } finally {
       setLoading(false)
     }

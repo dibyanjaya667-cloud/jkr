@@ -13,6 +13,8 @@ const bcrypt = require('bcryptjs');
 const auth = require('../middleware/auth');
 const { sendEmail } = require('../services/email');
 const { accountStatusEmail, tempPasswordEmail, accountCreatedEmail, profileStatusEmail } = require('../services/emailTemplates');
+const AuditLog = require('../models/AuditLog');
+const { recordAudit } = require('../utils/auditLog');
 
 // Role hierarchy levels (higher number = higher authority)
 // Hierarchy: Employee < Manager < HR < CEO
@@ -118,6 +120,70 @@ const replaceNth = (str, search, replace, n) => {
 const generateTempPassword = (length = 8) => (
   crypto.randomBytes(24).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, length)
 );
+
+// Activity and failure logs for Admin/HR
+router.post('/activity-events', async (req, res) => {
+  try {
+    const allowedActions = new Set([
+      'CAMERA_PERMISSION_DENIED',
+      'CAMERA_ERROR',
+      'GPS_PERMISSION_DENIED',
+      'GPS_ERROR',
+      'SELFIE_ERROR',
+      'PUNCH_IN_FAILED',
+      'PUNCH_OUT_FAILED',
+      'LOGIN_FAILED',
+    ]);
+    const action = String(req.body?.action || '').trim().toUpperCase();
+    if (!allowedActions.has(action)) {
+      return res.status(400).json({ message: 'Invalid activity event' });
+    }
+
+    await recordAudit(req, {
+      action,
+      statusCode: Number(req.body?.statusCode) || 400,
+      metadata: {
+        reason: String(req.body?.reason || '').slice(0, 500),
+        mode: req.body?.mode ? String(req.body.mode).slice(0, 20) : '',
+        email: req.body?.email ? String(req.body.email).slice(0, 254) : '',
+      },
+    });
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to record activity event' });
+  }
+});
+
+router.get('/activity-logs', auth, isHRorAbove, async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 500);
+    const filter = {};
+    if (req.query.action) {
+      filter.action = String(req.query.action).toUpperCase();
+    }
+    if (req.query.search) {
+      const search = String(req.query.search).trim();
+      if (search) {
+        filter.$or = [
+          { action: { $regex: search, $options: 'i' } },
+          { path: { $regex: search, $options: 'i' } },
+          { 'metadata.reason': { $regex: search, $options: 'i' } },
+          { 'metadata.email': { $regex: search, $options: 'i' } },
+        ];
+      }
+    }
+
+    const logs = await AuditLog.find(filter)
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .populate('actor', 'name email employeeId role')
+      .lean();
+
+    res.json(logs);
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to load activity logs' });
+  }
+});
 
 const formatPlain = (value) => {
   const num = Number(value || 0);
@@ -281,6 +347,11 @@ const getAttendanceReportRange = ({ mode, month, days, now = new Date() }) => {
 
 const buildAttendanceReport = ({ users, mode, month, days, now = new Date(), range }) => {
   const { rangeMode, start, end } = range || getAttendanceReportRange({ mode, month, days, now });
+  const startOfDay = (value) => {
+    const date = new Date(value);
+    date.setHours(0, 0, 0, 0);
+    return date;
+  };
 
   const dutyStartHour = 9;
   const dutyStartMin = 0;
@@ -1200,7 +1271,8 @@ router.get('/attendance-report', auth, isHRorAbove, async (req, res) => {
     const report = buildAttendanceReport({ users, mode, month, days, range });
     res.json(report);
   } catch (error) {
-    res.status(500).json({ message: 'Server error' });
+    console.error('Attendance report error:', error);
+    res.status(500).json({ message: `Failed to build attendance report: ${error.message}` });
   }
 });
 
@@ -1250,7 +1322,8 @@ router.get('/team-attendance-report', auth, isSupervisor, async (req, res) => {
     const report = buildAttendanceReport({ users, mode, month, days, range });
     res.json(report);
   } catch (error) {
-    res.status(500).json({ message: 'Server error' });
+    console.error('Team attendance report error:', error);
+    res.status(500).json({ message: `Failed to build team attendance report: ${error.message}` });
   }
 });
 

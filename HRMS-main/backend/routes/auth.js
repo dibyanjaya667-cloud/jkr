@@ -12,6 +12,7 @@ const multer = require('multer');
 const path = require('path');
 const { sendEmail } = require('../services/email');
 const { emailVerifiedEmail, passwordChangedEmail, otpVerificationEmail } = require('../services/emailTemplates');
+const { recordAudit } = require('../utils/auditLog');
 
 const router = express.Router();
 
@@ -460,20 +461,46 @@ router.post('/login', async (req, res) => {
     const { password } = req.body;
 
     if (!email || !password) {
+      await recordAudit(req, {
+        action: 'LOGIN_FAILED',
+        statusCode: 400,
+        metadata: { reason: 'Missing email or password', email: email || null },
+      });
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
     const user = await User.findOne({ email }).populate('manager');
     if (!user) {
+      await recordAudit(req, {
+        action: 'LOGIN_FAILED',
+        statusCode: 400,
+        metadata: { reason: 'Email not found', email },
+      });
       return res.status(400).json({ message: 'Invalid credentials' });
     }
 
     const isPasswordValid = await user.matchPassword(password);
     if (!isPasswordValid) {
+      await recordAudit(req, {
+        actor: user._id,
+        actorRole: user.role,
+        action: 'LOGIN_FAILED',
+        statusCode: 400,
+        targetId: user._id.toString(),
+        metadata: { reason: 'Wrong password', email },
+      });
       return res.status(400).json({ message: 'Invalid credentials' });
     }
 
     if (!user.emailVerified) {
+      await recordAudit(req, {
+        actor: user._id,
+        actorRole: user.role,
+        action: 'LOGIN_FAILED',
+        statusCode: 403,
+        targetId: user._id.toString(),
+        metadata: { reason: 'Email not verified', email },
+      });
       return res.status(403).json({
         message: 'Please verify your email before logging in.',
         emailNotVerified: true,
@@ -482,6 +509,14 @@ router.post('/login', async (req, res) => {
 
     // Check if account is activated
     if (!user.isActive) {
+      await recordAudit(req, {
+        actor: user._id,
+        actorRole: user.role,
+        action: 'LOGIN_FAILED',
+        statusCode: 403,
+        targetId: user._id.toString(),
+        metadata: { reason: 'Account pending HR activation', email },
+      });
       return res.status(403).json({ 
         message: 'Your account is pending HR activation. Please contact HR department.',
         accountPending: true 
@@ -493,6 +528,15 @@ router.post('/login', async (req, res) => {
       process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );
+
+    await recordAudit(req, {
+      actor: user._id,
+      actorRole: user.role,
+      action: 'LOGIN_SUCCESS',
+      statusCode: 200,
+      targetId: user._id.toString(),
+      metadata: { email },
+    });
 
     res.json({
       message: 'Login successful',

@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Notification = require('../models/Notification');
 const Leave = require('../models/Leave');
 const auth = require('../middleware/auth');
+const { recordAudit } = require('../utils/auditLog');
 
 const toRad = (v) => (v * Math.PI) / 180;
 const haversineMeters = (aLat, aLng, bLat, bLng) => {
@@ -58,6 +59,7 @@ router.post('/punch-in', auth, async (req, res) => {
     accuracy = typeof accuracy === 'string' ? parseFloat(accuracy) : accuracy;
 
     if (!selfie || typeof selfie !== 'string') {
+      await recordAudit(req, { actorRole: req.user?.role, action: 'PUNCH_IN_FAILED', statusCode: 400, metadata: { reason: 'Camera/selfie missing' } });
       return res.status(400).json({ message: 'Selfie is required for punch in' });
     }
     if (selfie.startsWith('data:image/')) {
@@ -69,6 +71,7 @@ router.post('/punch-in', auth, async (req, res) => {
     }
 
     if (typeof lat !== 'number' || Number.isNaN(lat) || typeof lng !== 'number' || Number.isNaN(lng)) {
+      await recordAudit(req, { actorRole: req.user?.role, action: 'PUNCH_IN_FAILED', statusCode: 400, metadata: { reason: 'GPS location unavailable or denied' } });
       return res.status(400).json({ message: 'Valid lat and lng are required' });
     }
 
@@ -162,6 +165,7 @@ router.post('/punch-out', auth, async (req, res) => {
     accuracy = typeof accuracy === 'string' ? parseFloat(accuracy) : accuracy;
 
     if (!selfie || typeof selfie !== 'string') {
+      await recordAudit(req, { actorRole: req.user?.role, action: 'PUNCH_OUT_FAILED', statusCode: 400, metadata: { reason: 'Camera/selfie missing' } });
       return res.status(400).json({ message: 'Selfie is required for punch out' });
     }
     if (selfie.startsWith('data:image/')) {
@@ -173,6 +177,7 @@ router.post('/punch-out', auth, async (req, res) => {
     }
 
     if (typeof lat !== 'number' || Number.isNaN(lat) || typeof lng !== 'number' || Number.isNaN(lng)) {
+      await recordAudit(req, { actorRole: req.user?.role, action: 'PUNCH_OUT_FAILED', statusCode: 400, metadata: { reason: 'GPS location unavailable or denied' } });
       return res.status(400).json({ message: 'Valid lat and lng are required' });
     }
 

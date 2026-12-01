@@ -14,6 +14,10 @@ function HRDashboard({ onLogout }) {
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [activeTab, setActiveTab] = useState('attendance')
+  const [activityLogs, setActivityLogs] = useState([])
+  const [activityLoading, setActivityLoading] = useState(false)
+  const [activitySearch, setActivitySearch] = useState('')
+  const [activityAction, setActivityAction] = useState('ALL')
   const [departmentFilter, setDepartmentFilter] = useState('all')
   const [lateStatusFilter, setLateStatusFilter] = useState('all')
   const [attendanceDate, setAttendanceDate] = useState(() => {
@@ -199,6 +203,32 @@ function HRDashboard({ onLogout }) {
     const interval = setInterval(fetchData, 10000)
     return () => clearInterval(interval)
   }, [activeTab, fetchData])
+
+  useEffect(() => {
+    if (activeTab !== 'activity') return undefined
+    const fetchActivityLogs = async () => {
+      try {
+        setActivityLoading(true)
+        const token = localStorage.getItem('token')
+        const res = await axios.get(`${API_URL}/admin/activity-logs`, {
+          headers: { Authorization: `Bearer ${token}` },
+          params: {
+            limit: 200,
+            search: activitySearch || undefined,
+            action: activityAction === 'ALL' ? undefined : activityAction,
+          },
+        })
+        setActivityLogs(res.data || [])
+      } catch (error) {
+        console.error('Failed to load activity logs:', error)
+      } finally {
+        setActivityLoading(false)
+      }
+    }
+    fetchActivityLogs()
+    const interval = setInterval(fetchActivityLogs, 30000)
+    return () => clearInterval(interval)
+  }, [activeTab, activitySearch, activityAction])
 
   const handleLogout = () => {
     onLogout()
@@ -997,7 +1027,79 @@ function HRDashboard({ onLogout }) {
         >
           OT Management
         </button>
+        <button
+          onClick={() => setActiveTab('activity')}
+          className={`px-3 py-1.5 rounded-lg text-[12px] font-medium transition-all ${
+            activeTab === 'activity'
+              ? 'bg-white text-slate-900'
+              : 'bg-white/10 text-white/70 hover:bg-white/20'
+          }`}
+        >
+          Activity Logs
+        </button>
       </div>
+
+      {activeTab === 'activity' && (
+        <div className="flex-1 overflow-hidden px-4 md:px-8 pb-4 md:pb-8">
+          <div className="h-full overflow-auto bg-slate-900/90 border border-white/10 rounded-2xl p-4">
+            <div className="flex flex-col md:flex-row gap-3 mb-4">
+              <input
+                value={activitySearch}
+                onChange={(e) => setActivitySearch(e.target.value)}
+                placeholder="Search user, reason, or action"
+                className="flex-1 px-3 py-2 rounded-lg bg-white/10 border border-white/10 text-white text-sm"
+              />
+              <select
+                value={activityAction}
+                onChange={(e) => setActivityAction(e.target.value)}
+                className="px-3 py-2 rounded-lg bg-white/10 border border-white/10 text-white text-sm"
+              >
+                <option value="ALL">All events</option>
+                <option value="LOGIN_FAILED">Login failures</option>
+                <option value="LOGIN_SUCCESS">Login success</option>
+                <option value="CAMERA_PERMISSION_DENIED">Camera denied</option>
+                <option value="CAMERA_ERROR">Camera errors</option>
+                <option value="GPS_PERMISSION_DENIED">GPS denied</option>
+                <option value="GPS_ERROR">GPS errors</option>
+                <option value="PUNCH_IN_FAILED">Punch-in failures</option>
+                <option value="PUNCH_OUT_FAILED">Punch-out failures</option>
+              </select>
+            </div>
+
+            {activityLoading ? (
+              <p className="text-white/60 text-sm">Loading activity logs...</p>
+            ) : activityLogs.length === 0 ? (
+              <p className="text-white/60 text-sm">No activity logs found.</p>
+            ) : (
+              <div className="space-y-2">
+                {activityLogs.map((log) => (
+                  <div key={log._id} className="bg-white/5 border border-white/10 rounded-xl p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-white text-sm font-semibold">{log.action.replaceAll('_', ' ')}</p>
+                        <p className="text-white/70 text-xs mt-1">
+                          {log.actor?.name || log.actor?.email || log.metadata?.email || 'Unknown user'}
+                          {log.actor?.employeeId ? ` • ${log.actor.employeeId}` : ''}
+                        </p>
+                      </div>
+                      <span className="text-white/50 text-xs">
+                        {new Date(log.createdAt).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    {log.metadata?.reason && (
+                      <p className="text-amber-200 text-xs mt-2">{log.metadata.reason}</p>
+                    )}
+                    <p className="text-white/40 text-[11px] mt-1">
+                      {log.method} {log.path} • HTTP {log.statusCode}
+                      {log.metadata?.mode ? ` • Punch ${log.metadata.mode}` : ''}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* REPORT TAB */}
       {activeTab === 'report' && (

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import * as faceapi from 'face-api.js'
+import axios from 'axios'
+import { API_URL } from '../lib/api'
 
 const parseMode = (value) => {
   if (value === 'in' || value === 'punch-in') return 'in'
@@ -152,8 +154,20 @@ function SelfieCapture() {
         setReady(true)
         setStatus('Smile to capture selfie')
       } catch (err) {
-        setError(err?.message || 'Failed to access camera')
+        const reason = err?.message || 'Failed to access camera'
+        setError(reason)
         setStatus('Failed')
+        try {
+          const token = localStorage.getItem('token')
+          await axios.post(`${API_URL}/admin/activity-events`, {
+            action: err?.name === 'NotAllowedError' ? 'CAMERA_PERMISSION_DENIED' : 'CAMERA_ERROR',
+            reason,
+            mode,
+            email: JSON.parse(localStorage.getItem('user') || '{}')?.email || '',
+          }, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
+        } catch {
+          // Logging must not block selfie capture
+        }
       }
     }
 

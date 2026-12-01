@@ -254,6 +254,20 @@ function LocationShare() {
       setError(msg)
       setStep('Failed')
       try {
+        const token = localStorage.getItem('token')
+        await axios.post(`${API_URL}/admin/activity-events`, {
+          action: msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('gps')
+            ? 'GPS_PERMISSION_DENIED'
+            : 'GPS_ERROR',
+          reason: msg,
+          mode,
+          statusCode: 400,
+          email: JSON.parse(localStorage.getItem('user') || '{}')?.email || '',
+        }, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
+      } catch {
+        // Logging must not block punch UI
+      }
+      try {
         if (window.opener && window.opener !== window) {
           window.opener.postMessage(
             { kind: 'attendance:error', mode, message: msg },
